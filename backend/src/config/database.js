@@ -2,20 +2,23 @@ import mongoose from 'mongoose';
 
 const connectDB = async () => {
   try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
+    if (!process.env.MONGODB_URI) {
+      throw new Error("MONGODB_URI is not defined in .env");
+    }
 
-    console.log(`📊 MongoDB Connected: ${conn.connection.host}`);
-    
-    // Connection event listeners
+    console.log("🔗 Connecting to MongoDB...");
+
+    const conn = await mongoose.connect(process.env.MONGODB_URI);
+
+    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+
+    // Connection events
     mongoose.connection.on('error', (error) => {
-      console.error('❌ MongoDB connection error:', error);
+      console.error('❌ MongoDB error:', error.message);
     });
 
     mongoose.connection.on('disconnected', () => {
-      console.log('⚠️ MongoDB disconnected');
+      console.warn('⚠️ MongoDB disconnected');
     });
 
     mongoose.connection.on('reconnected', () => {
@@ -32,10 +35,10 @@ const connectDB = async () => {
 process.on('SIGINT', async () => {
   try {
     await mongoose.connection.close();
-    console.log('🛑 MongoDB connection closed due to app termination');
+    console.log('🛑 MongoDB connection closed');
     process.exit(0);
   } catch (error) {
-    console.error('Error closing MongoDB connection:', error);
+    console.error('❌ Error closing MongoDB:', error.message);
     process.exit(1);
   }
 });

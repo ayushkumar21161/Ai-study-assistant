@@ -1,17 +1,35 @@
 import { GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
-import dotenv from "dotenv";
-import ReactMarkdown from "react-markdown";
 
-dotenv.config();
+// =======================
+// SAFE INITIALIZATION
+// =======================
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-});
+// Gemini
+let ai = null;
+if (process.env.GEMINI_API_KEY) {
+  ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+  });
+  console.log("✅ Gemini initialized");
+} else {
+  console.warn("⚠️ GEMINI_API_KEY missing");
+}
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+// Groq (optional)
+let groq = null;
+if (process.env.GROQ_API_KEY) {
+  groq = new Groq({
+    apiKey: process.env.GROQ_API_KEY,
+  });
+  console.log("✅ Groq initialized");
+} else {
+  console.warn("⚠️ GROQ_API_KEY not set (fallback disabled)");
+}
+
+// =======================
+// MAIN FUNCTION
+// =======================
 
 export async function generateAIContent(text, contentType, wordLimit = null) {
   let prompt = "";
@@ -49,18 +67,12 @@ Word limit: approximately ${wordLimit || 300} words.
 
     case "mindmap":
       prompt = `
-Generate a valid JSON object mind map from this text.
+Generate a valid JSON object mind map.
 
 Return ONLY valid JSON:
-
 {
-  "nodes": [
-    {"id": "1", "label": "Main Topic", "type": "main"},
-    {"id": "2", "label": "Sub Topic", "type": "sub"}
-  ],
-  "edges": [
-    {"from": "1", "to": "2", "label": "relates to"}
-  ]
+  "nodes": [],
+  "edges": []
 }
 
 Text:
@@ -72,9 +84,9 @@ ${text}
       prompt = `
 Generate 10 flashcards.
 
-Return ONLY valid JSON array:
+Return ONLY valid JSON:
 [
-  {"term": "Term", "definition": "Definition"}
+  {"term": "", "definition": ""}
 ]
 
 Text:
@@ -84,14 +96,14 @@ ${text}
 
     case "questions":
       prompt = `
-Generate at least 3 MCQs.
+Generate 3 MCQs.
 
-Return ONLY valid JSON array:
+Return ONLY valid JSON:
 [
   {
-    "question": "Question?",
-    "options": ["A", "B", "C"],
-    "answer": "Correct Option"
+    "question": "",
+    "options": [],
+    "answer": ""
   }
 ]
 
@@ -109,7 +121,9 @@ ${text}
   }
 
   try {
-    // 🔥 Primary: Gemini
+    // 🔥 PRIMARY: Gemini
+    if (!ai) throw new Error("Gemini not configured");
+
     const result = await ai.models.generateContent({
       model: "gemini-2.0-flash",
       contents: prompt,
@@ -117,19 +131,19 @@ ${text}
 
     const textResponse = result.text;
 
-    if (
-      contentType === "mindmap" ||
-      contentType === "flashcards" ||
-      contentType === "questions"
-    ) {
+    if (["mindmap", "flashcards", "questions"].includes(contentType)) {
       return JSON.parse(textResponse);
     }
 
     return textResponse;
 
   } catch (error) {
-    console.error(`❌ Gemini failed:`, error.message);
-    console.log("⚡ Switching to Groq fallback...");
+    console.warn("⚠️ Gemini failed:", error.message);
+
+    // 🔁 FALLBACK: Groq
+    if (!groq) {
+      throw new Error("No AI service available (Gemini + Groq missing)");
+    }
 
     try {
       const completion = await groq.chat.completions.create({
@@ -141,26 +155,21 @@ ${text}
       const fallbackText =
         completion.choices[0]?.message?.content || "";
 
-      if (
-        contentType === "mindmap" ||
-        contentType === "flashcards" ||
-        contentType === "questions"
-      ) {
-        // Extract JSON block safely
-const jsonMatch = fallbackText.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+      if (["mindmap", "flashcards", "questions"].includes(contentType)) {
+        const jsonMatch = fallbackText.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
 
-if (!jsonMatch) {
-  throw new Error("No valid JSON found in fallback response.");
-}
+        if (!jsonMatch) {
+          throw new Error("No valid JSON found");
+        }
 
-return JSON.parse(jsonMatch[0]);
+        return JSON.parse(jsonMatch[0]);
       }
 
       return fallbackText;
 
     } catch (fallbackError) {
-      console.error("❌ Groq also failed:", fallbackError.message);
-      throw new Error("Both Gemini and fallback model failed.");
+      console.error("❌ Groq failed:", fallbackError.message);
+      throw new Error("Both Gemini and Groq failed");
     }
   }
 }

@@ -22,9 +22,6 @@ import feedbackRoutes from './routes/feedback.js';
 // Load environment variables
 dotenv.config();
 
-// Connect to MongoDB
-connectDB();
-
 const app = express();
 
 // Security middleware
@@ -56,16 +53,13 @@ app.use("/api/generate-mindmap", generateMindmapRoute);
 app.use('/api/auth/forgot-password', ForgotPassword);
 app.use('/api/auth/reset-password', ResetPassword);
 app.use('/api/web-summary', webSummaryRoute);
-// app.use('/api', youtubeRoute);
 app.use('/api/feedback', feedbackRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ 
     status: 'OK', 
-    timestamp: new Date().toISOString(),
-    database: 'MongoDB connected',
-    services: ['auth', 'upload', 'summarize', 'pdf-summary', 'youtube-transcript']
+    timestamp: new Date().toISOString()
   });
 });
 
@@ -80,18 +74,14 @@ app.use((req, res) => {
 // Global error handler
 app.use((error, req, res, next) => {
   console.error('❌ Server Error:', error);
-  
-  // Mongoose validation error
+
   if (error.name === 'ValidationError') {
-    const errors = Object.values(error.errors).map(err => err.message);
     return res.status(400).json({
       success: false,
-      error: 'Validation Error',
-      details: errors
+      error: 'Validation Error'
     });
   }
 
-  // Mongoose duplicate key error
   if (error.code === 11000) {
     return res.status(400).json({
       success: false,
@@ -99,7 +89,6 @@ app.use((error, req, res, next) => {
     });
   }
 
-  // JWT error
   if (error.name === 'JsonWebTokenError') {
     return res.status(401).json({
       success: false,
@@ -115,8 +104,21 @@ app.use((error, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`🔗 Frontend URL: ${process.env.CLIENT_URL || 'http://localhost:5173'}`);
-});
+// Start server properly
+const startServer = async () => {
+  try {
+    await connectDB(); // ✅ ONLY here
+
+    app.listen(PORT, () => {
+      console.log(`🚀 Server running on port ${PORT}`);
+      console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
+      console.log(`🔗 Frontend URL: ${process.env.CLIENT_URL || 'http://localhost:5173'}`);
+    });
+
+  } catch (error) {
+    console.error("❌ Failed to start server:", error.message);
+    process.exit(1);
+  }
+};
+
+startServer();
